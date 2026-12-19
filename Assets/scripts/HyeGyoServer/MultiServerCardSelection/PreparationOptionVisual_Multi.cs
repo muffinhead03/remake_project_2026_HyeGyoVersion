@@ -19,6 +19,16 @@ public sealed class PreparationOptionVisual_Multi
     private EffectDisplay _mainEffect;
     private EffectDisplay _subEffect;
 
+    private CardInstance _card;
+    private GameObject _cardObject;
+    private PopupManager _popupManager;
+
+    public void SetPopupManager(PopupManager popupManager) => _popupManager = popupManager;
+
+    private TextMeshPro _offerText;
+    private PreparationOption _option;
+    public void ClearOption() => ClearVisual();
+
     private GameObject _highlight;
 
 
@@ -96,6 +106,7 @@ public sealed class PreparationOptionVisual_Multi
     public void SetSelected(
         bool selected)
     {
+        _card?.SetSelected(selected);
         if (_highlight != null)
         {
             _highlight.SetActive(
@@ -116,6 +127,24 @@ public sealed class PreparationOptionVisual_Multi
             $"TargetIndex: {option.TargetCardIndex}"
         );
 
+        _option = option;
+        if (_offerText == null)
+        {
+            var label = new GameObject("OfferPreview", typeof(TextMeshPro));
+            label.transform.SetParent(transform, false);
+            label.transform.localPosition = new Vector3(0f, -1.8f, 0f);
+            _offerText = label.GetComponent<TextMeshPro>();
+            _offerText.fontSize = 2;
+            _offerText.alignment = TextAlignmentOptions.Center;
+            _offerText.rectTransform.sizeDelta = new Vector2(4f, 1.2f);
+        }
+        string kind = option.OfferedSlot == 2 ? "랜덤 · " : string.Empty;
+        _offerText.text = kind + (option.NoEnhanceTarget ? "강화 대상 없음 · 카드 추가" :
+            option.Type == PreparationOptionType.AddCard ? "카드 추가" : $"카드 {option.TargetCardIndex + 1} 강화");
+        if (option.Upgrade != null)
+            _offerText.text += $"\n{option.Upgrade.effect.GetEffect().GetEffectType()} {option.Upgrade.effect.GetEffect().GetMagnitude():+0;-0;0} " +
+                $"{option.Upgrade.effect.GetEffectTarget()} / {option.Upgrade.effect.GetAppliedCategory()}" +
+                $"\nCost {option.Card.GetCost()}→{option.AfterPreview.GetCost()} · CD {option.Card.GetCooldown()}→{option.AfterPreview.GetCooldown()}";
         switch (option.Type)
         {
             case PreparationOptionType.AddCard:
@@ -188,31 +217,8 @@ public sealed class PreparationOptionVisual_Multi
     private void ShowEnhance(
         PreparationOption option)
     {
-        /*
-         * 현재 네트워크 데이터에는
-         * TargetCardIndex만 들어 있고
-         * 강화 대상의 CardDefinition 자체는
-         * 아직 Client에 동기화되지 않는다.
-         *
-         * 다음 단계에서 Local FinalDeck 동기화를 붙이면
-         * 여기서 TargetCardIndex로 실제 카드를 찾아
-         * ShowCard()를 호출하게 된다.
-         */
-
-        ClearVisual();
-
-        if (_hpText != null)
-        {
-            _hpText.text =
-                "UP";
-        }
-
-        Debug.Log(
-            "[PreparationOptionVisual_Multi] " +
-            $"강화 옵션 표시 | " +
-            $"TargetCardIndex: {option.TargetCardIndex} | " +
-            $"EnhanceId: {option.EnhanceId}"
-        );
+        ShowCard(option.AfterPreview);
+        if (_hpText != null) _hpText.text = "UP";
     }
 
 
@@ -227,6 +233,28 @@ public sealed class PreparationOptionVisual_Multi
         {
             ClearVisual();
             return;
+        }
+
+        if (_cardObject != null)
+        {
+            _cardObject.SetActive(false);
+            Destroy(_cardObject);
+        }
+        GameObject prefab = Resources.Load<GameObject>("Prefabs/Card");
+        if (prefab != null)
+        {
+            _cardObject = Instantiate(prefab, transform);
+            _cardObject.name = "CandidateCard";
+            _cardObject.transform.localPosition = Vector3.zero;
+            CardVisual visual = _cardObject.GetComponent<CardVisual>();
+            visual.SetPopupManager(_popupManager);
+            _card = new CardInstance(card, null);
+            _card.SetVisual(visual);
+            _card.SetFace(true);
+            _card.SetLayer("UI");
+            Vector2 size = _card.GetBackgroundSize();
+            float scale = Mathf.Min(2.3f / size.x, 2.8f / size.y);
+            _card.SetSize(size * scale);
         }
 
         int attackScore =
@@ -477,6 +505,11 @@ public sealed class PreparationOptionVisual_Multi
 
     private void ClearVisual()
     {
+        if (_offerText != null) _offerText.text = string.Empty;
+        if (_cardObject != null) _cardObject.SetActive(false);
+        if (_cardObject != null) Destroy(_cardObject);
+        _cardObject = null;
+        _card = null;
         if (_attack != null)
         {
             _attack.size =
