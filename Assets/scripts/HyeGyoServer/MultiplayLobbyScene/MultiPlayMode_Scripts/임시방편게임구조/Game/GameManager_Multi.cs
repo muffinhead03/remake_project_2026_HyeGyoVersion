@@ -31,6 +31,11 @@ public sealed class GameManager_Multi : NetworkBehaviour
 
     public bool IsGameStarted => _gameStarted;
 
+    [Header("Preparation State")]
+    [SerializeField]
+    private NetworkMatchState preparationMatchState;
+    [SerializeField] private MultiPreparationManager preparationManager;
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -171,69 +176,24 @@ private class EffectSummaryTable
         }
     }
 
-    private void Update()
-    {
-        if (!IsServer)
-            return;
 
-        if (_gameStarted)
-            return;
-
-        TryStartBattleServer();
-    }
 
 public void GameStart()
 {
     if (_initialized)
         return;
 
+    if (preparationMatchState == null || preparationManager == null || mapManagerObject == null || rewardManagerObject == null)
+        throw new InvalidOperationException("GameManager preparation scene references are incomplete.");
+    mapManagerObject.SetActive(true);
+    rewardManagerObject.SetActive(true);
+    if (IsServer) preparationManager.RequestInitialization();
     _initialized = true;
-
-    Debug.Log(
-        "[GameManager_Multi] GameStart 실행"
-    );
-
-    if (mapManagerObject != null)
-    {
-        mapManagerObject.SetActive(true);
-
-        Debug.Log(
-            "[GameManager_Multi] " +
-            $"MapManager 활성화: {mapManagerObject.activeSelf}"
-        );
-    }
-    else
-    {
-        Debug.LogError(
-            "[GameManager_Multi] " +
-            "mapManagerObject가 Inspector에 연결되지 않았습니다."
-        );
-    }
-
-    if (rewardManagerObject != null)
-    {
-        rewardManagerObject.SetActive(true);
-
-        Debug.Log(
-            "[GameManager_Multi] " +
-            $"RewardManager 활성화: {rewardManagerObject.activeSelf}"
-        );
-    }
-    else
-    {
-        Debug.LogError(
-            "[GameManager_Multi] " +
-            "rewardManagerObject가 Inspector에 연결되지 않았습니다."
-        );
-    }
 }
-
     private void HandleNetworkStateChanged()
     {
         if (!IsServer)
             return;
-
-        TryStartBattleServer();
     }
 
     private void TryStartBattleServer()
