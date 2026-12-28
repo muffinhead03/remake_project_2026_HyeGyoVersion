@@ -44,6 +44,7 @@ public sealed class OracleMatchView : MonoBehaviour
 
     private OracleServerClient client;
     private OracleCardLibrary library;
+    private OracleCardLibrary opponentLibrary;
     private TurnTimerOverlay turnTimer;
 
     private MatchStateView state;
@@ -60,6 +61,8 @@ public sealed class OracleMatchView : MonoBehaviour
     private void Awake()
     {
         library = new OracleCardLibrary(cardLibrary);
+        // 원본 카드 아트는 공유하지만, 표시용 런타임 카드 정의 캐시는 플레이어별로 분리한다.
+        opponentLibrary = new OracleCardLibrary(cardLibrary);
         CreateTurnTimer();
         if (turnText != null) turnTextFont = turnText.font;
 
@@ -105,6 +108,8 @@ public sealed class OracleMatchView : MonoBehaviour
     private void OnDestroy()
     {
         UnloadBattleInput();
+        library?.Dispose();
+        opponentLibrary?.Dispose();
         if (client == null) return;
         client.MessageReceived -= HandleMessage;
         client.Disconnected -= ReturnToLobby;
@@ -136,13 +141,13 @@ public sealed class OracleMatchView : MonoBehaviour
 
             case "battle":
                 turnTimer?.SetFill(state.turnDuration > 0 ? 1f - timeLeft / state.turnDuration : 0f);
-                if (Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame)
+                if (Application.isFocused && Keyboard.current != null && Keyboard.current.tabKey.wasPressedThisFrame)
                     ToggleDeckView();
                 break;
         }
     }
 
-    private bool CanSubmitPick() => state != null && state.phase == "picking" && !state.picked &&
+    private bool CanSubmitPick() => Application.isFocused && state != null && state.phase == "picking" && !state.picked &&
         state.timeLeft > OracleServerClient.Now - stateReceivedAt;
 
     // =========================================================
@@ -249,7 +254,7 @@ public sealed class OracleMatchView : MonoBehaviour
         {
             case "picking":
                 if (phaseChanged) EnterPicking();
-                pickView?.Show(state, library);
+                pickView?.Show(state.round, state.totalRounds, state.picked, state.myDeck, state.offers, library);
                 pickView?.SetTimeLeft(Mathf.Max(0f, state.timeLeft - (float)(OracleServerClient.Now - stateReceivedAt)));
                 break;
 
@@ -438,8 +443,8 @@ public sealed class OracleMatchView : MonoBehaviour
 
     private void RenderCombatants()
     {
-        if (state.me != null) me?.Render(state.me, library, isMe: true);
-        if (state.opponent != null) opponent?.Render(state.opponent, library, isMe: false);
+        if (state.me != null) me?.RenderLocal(state.me, library);
+        if (state.opponent != null) opponent?.RenderOpponent(state.opponent, opponentLibrary);
     }
 
     private void RestoreTurnTextFont()
@@ -459,7 +464,8 @@ public sealed class OracleMatchView : MonoBehaviour
 
     private void Play(int index)
     {
-        if (state == null || state.phase != "battle") return;
+        // 백그라운드에서도 서버 상태는 계속 받되, 실제로 포커스된 클라이언트만 입력을 전송한다.
+        if (!Application.isFocused || state == null || state.phase != "battle") return;
         client.Send(ClientMessage.Play(index));
         // 성공/실패 소리는 서버의 use 이벤트를 받고 낸다
     }

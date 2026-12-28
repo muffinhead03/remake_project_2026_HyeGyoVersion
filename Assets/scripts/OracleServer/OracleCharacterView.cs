@@ -60,7 +60,11 @@ public sealed class OracleCharacterView : MonoBehaviour
     // Render
     // =========================================================
 
-    public void Render(CombatantView view, OracleCardLibrary library, bool isMe)
+    // 화면의 역할을 호출부에서 명시한다. 상대 화면으로 로컬 선택 상태를 전달하지 않는다.
+    public void RenderLocal(CombatantView view, OracleCardLibrary library) => Render(view, library, true);
+    public void RenderOpponent(CombatantView view, OracleCardLibrary library) => Render(view, library, false);
+
+    private void Render(CombatantView view, OracleCardLibrary library, bool isMe)
     {
         UpdateHpBar(view.hp, view.maxHp);
         if (costText != null) costText.text = $"{view.cost}/{MaxCost}";
@@ -81,6 +85,7 @@ public sealed class OracleCharacterView : MonoBehaviour
 
     private void RenderCards(CombatantView view, OracleCardLibrary library, bool isMe)
     {
+        int selectedIndex = isMe ? view.selectedIndex : -1;
         var present = new HashSet<int>();
         if (view.hand != null) foreach (CardView c in view.hand) if (!c.IsEmpty) present.Add(c.id);
         if (view.queue != null) foreach (CardView c in view.queue) if (!c.IsEmpty) present.Add(c.id);
@@ -100,28 +105,36 @@ public sealed class OracleCharacterView : MonoBehaviour
             CardView card = view.hand[i];
             if (card.IsEmpty) continue;
 
-            CardVisual visual = GetOrCreate(card.id, handSlots[i], out bool created);
+            CardVisual visual = GetOrCreate(card.id, handSlots[i], isMe ? handPopupManager : null, out bool created);
             if (!created) MoveToSlot(visual, handSlots[i]);
 
-            bool faceUp = isHandVisualized && !card.IsHidden;
+            // 상대 손패는 항상 뒷면이며, 풀에서 재사용된 카드에도 이전 선택 표시가 남지 않게 한다.
+            bool faceUp = isMe && isHandVisualized && !card.IsHidden;
             visual.SetFace(faceUp);
             if (faceUp)
-                library.Apply(visual, card, selected: isMe && view.selectedIndex == i, unplayable: isMe && !card.playable);
+                library.Apply(visual, card, selected: selectedIndex == i, unplayable: !card.playable);
+            else
+            {
+                visual.SetSelected(false);
+                visual.SetUnplayable(false);
+            }
         }
 
         // 큐: QueueManager.AddCard 처럼 앞면으로 슬롯에 놓는다
         for (int i = 0; view.queue != null && i < view.queue.Length && i < queueSlots.Length; i++)
         {
             CardView card = view.queue[i];
-            CardVisual visual = GetOrCreate(card.id, queueSlots[i], out bool created);
+            CardVisual visual = GetOrCreate(card.id, queueSlots[i], null, out bool created);
             if (!created) MoveToSlot(visual, queueSlots[i]);
 
             visual.SetFace(true);
             library.Apply(visual, card, selected: false, unplayable: false);
+            // 큐에 들어간 카드는 손패 선택/팝업을 더 이상 소유하지 않는다.
+            visual.SetPopupManager(null);
         }
     }
 
-    private CardVisual GetOrCreate(int id, Transform slot, out bool created)
+    private CardVisual GetOrCreate(int id, Transform slot, PopupManager popup, out bool created)
     {
         if (cards.TryGetValue(id, out CardVisual existing))
         {
@@ -136,7 +149,7 @@ public sealed class OracleCharacterView : MonoBehaviour
         CardVisual visual = obj.GetComponent<CardVisual>();
         if (visual == null) visual = obj.AddComponent<CardVisual>();
         visual.ResetForReuse();
-        visual.SetPopupManager(handPopupManager);
+        visual.SetPopupManager(popup);
 
         cards[id] = visual;
         created = true;

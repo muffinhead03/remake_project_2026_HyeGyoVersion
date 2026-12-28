@@ -35,6 +35,8 @@ public sealed class OracleCardPickView : MonoBehaviour
     private string shownOffers;
     private string shownDeck;
     private int selectedIndex;
+    private int activeRound = -1;
+    private bool localSubmitted;
     private bool picked;
     private bool timeExpired;
     private bool inputLoaded;
@@ -58,33 +60,42 @@ public sealed class OracleCardPickView : MonoBehaviour
         skipButton?.SetAction(Confirm);
     }
 
-    public void Show(MatchStateView state, OracleCardLibrary library)
+    // 상대 상태를 받지 않는다. 이 뷰에 전달되는 덱/후보/확정 여부는 모두 로컬 플레이어의 것이다.
+    public void Show(int round, int totalRounds, bool serverPicked, CardView[] myDeck, CardView[] currentOffers,
+        OracleCardLibrary library)
     {
         gameObject.SetActive(true);
         Vector3 origin = CameraCenter();
 
-        string deckKey = state.myDeck == null ? "" : string.Join(",", Array.ConvertAll(state.myDeck, c => c.name + "+" + c.level));
+        // 상대의 선택으로 같은 라운드의 state가 갱신되어도 로컬 확정 상태는 유지한다.
+        if (activeRound != round)
+        {
+            activeRound = round;
+            localSubmitted = false;
+        }
+
+        string deckKey = myDeck == null ? "" : string.Join(",", Array.ConvertAll(myDeck, c => c.name + "+" + c.level));
         if (deckKey != shownDeck)
         {
             shownDeck = deckKey;
             // 매번 새로 만든다: 기존 카드는 Destroy가 프레임 끝에 처리돼서, 재사용하면 강조할 카드 순서가 섞인다
             if (deckDisplay != null) Destroy(deckDisplay.gameObject);
-            deckDisplay = library.ShowDeck(null, transform, origin + (Vector3)deckCenter, deckSize, state.myDeck);
+            deckDisplay = library.ShowDeck(null, transform, origin + (Vector3)deckCenter, deckSize, myDeck);
         }
 
         // 라운드가 바뀌어 다른 카드가 왔을 때만 새로 놓는다
-        string offerKey = state.round + ":" + (state.offers == null ? "" : string.Join(",", Array.ConvertAll(state.offers, o => o.name)));
+        string offerKey = round + ":" + (currentOffers == null ? "" : string.Join(",", Array.ConvertAll(currentOffers, o => o.name)));
         if (offerKey != shownOffers)
         {
             shownOffers = offerKey;
-            SpawnOptions(state.offers, library, origin);
+            SpawnOptions(currentOffers, library, origin);
         }
-        offers = state.offers;
+        offers = currentOffers;
 
-        picked = state.picked;
+        picked = localSubmitted || serverPicked;
         timeExpired = false;
-        total = state.totalRounds;
-        remaining = state.totalRounds - (state.round - 1) - (state.picked ? 1 : 0);
+        total = totalRounds;
+        remaining = totalRounds - (round - 1) - (serverPicked ? 1 : 0);
         SetTimeLeft(-1f);
         RefreshSelection();
 
@@ -115,6 +126,8 @@ public sealed class OracleCardPickView : MonoBehaviour
         deckDisplay = null;
         shownOffers = null;
         shownDeck = null;
+        activeRound = -1;
+        localSubmitted = false;
         popupManager?.Show(null);
         gameObject.SetActive(false);
     }
@@ -243,7 +256,7 @@ public sealed class OracleCardPickView : MonoBehaviour
 
     private void Move(int delta)
     {
-        if (picked || timeExpired || cards.Count == 0) return;
+        if (!Application.isFocused || picked || timeExpired || cards.Count == 0) return;
         int count = cards.Count + 1; // 마지막 칸 = 건너뛰기
         selectedIndex = ((selectedIndex + delta) % count + count) % count;
         RefreshSelection();
@@ -252,7 +265,8 @@ public sealed class OracleCardPickView : MonoBehaviour
 
     private void Confirm()
     {
-        if (picked || timeExpired || cards.Count == 0) return;
+        if (!Application.isFocused || picked || timeExpired || cards.Count == 0) return;
+        localSubmitted = true;
         picked = true;
         UnloadInput();
 

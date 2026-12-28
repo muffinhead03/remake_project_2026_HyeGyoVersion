@@ -59,6 +59,9 @@ async function runMatch(aPicks, bPicks, testTimeout = false) {
         b.send({ type: "pick", index: 0, round });
         const ack = await b.state((s) => s.round === round && s.picked);
         assert.equal(ack.state.myDeck.length, 1);
+        const other = await a.state((s) => s.round === round && s.opponentPicked);
+        assert.equal(other.state.picked, false, "Opponent's choice must not confirm my choice");
+        assert.equal(other.state.myDeck.length, 0, "Opponent's chosen card must not enter my deck");
       } else if (testTimeout && round === 2) {
         // A pick from the expired round must not affect the new round.
         a.send({ type: "pick", index: 0, round: 1 });
@@ -124,6 +127,43 @@ async function runMatch(aPicks, bPicks, testTimeout = false) {
   }
 }
 
+async function runSelectionIsolation() {
+  const [a, b] = await Promise.all([connect(), connect()]);
+  try {
+    a.send({ type: "create_room" });
+    const { code } = await a.expect((m) => m.type === "room_joined");
+    b.send({ type: "join_room", code });
+    const initial = await a.state((s) => s.phase === "picking");
+    for (let round = 1; round <= initial.state.totalRounds; round++) {
+      if (round !== 1) await a.state((s) => s.phase === "picking" && s.round === round);
+      await b.state((s) => s.phase === "picking" && s.round === round);
+      a.send({ type: "skip", round });
+      b.send({ type: "skip", round });
+    }
+    const [sa, sb] = await Promise.all([a.state((s) => s.phase === "battle"), b.state((s) => s.phase === "battle")]);
+    assert.equal(sa.state.me.hand[0].name, "attack");
+    assert.equal(sb.state.me.hand[0].name, "attack");
+    assert.notEqual(sa.state.me.hand[0].id, sb.state.me.hand[0].id, "Identical card definitions must have different instances");
+
+    // Spend A's current energy on redraws, then select the unaffordable basic attack.
+    for (let i = 0; i < sa.state.me.cost; i++) a.send({ type: "play", index: -2 });
+    a.send({ type: "play", index: 0 });
+    const [owner, opponent] = await Promise.all([
+      a.state((s) => s.phase === "battle" && s.events.some((e) => e.kind === "use" && e.mine && !e.ok)),
+      b.state((s) => s.phase === "battle" && s.events.some((e) => e.kind === "use" && !e.mine && !e.ok)),
+    ]);
+    assert.equal(owner.state.me.selectedIndex, 0);
+    assert.equal(owner.state.opponent.selectedIndex, -1);
+    assert.equal(opponent.state.me.selectedIndex, -1, "A's input must not select B's hand");
+    assert.equal(opponent.state.opponent.selectedIndex, -1, "A's private selection must not be visible to B");
+    console.log("OK: per-player card instances and private hand selections");
+  } finally {
+    a.close();
+    b.close();
+  }
+}
+
 await runMatch(0, 1, true);
 await runMatch(4, 5);
+await runSelectionIsolation();
 console.log("OK: multiplayer draft rules");

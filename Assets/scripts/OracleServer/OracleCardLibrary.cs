@@ -7,7 +7,7 @@ using UnityEngine;
 /// 서버 카드 이름 = CardDefinition 에셋 이름. 그림은 에셋 것을 쓰고, 코스트/쿨다운/효과는 서버 값으로
 /// 만든 런타임 정의를 쓴다. 그래서 강화된 카드도 그림은 그대로, 기능(효과 설명 팝업, 카드 종류 배경 포함)만 바뀐다.
 /// </summary>
-public sealed class OracleCardLibrary
+public sealed class OracleCardLibrary : IDisposable
 {
     private readonly Dictionary<string, CardDefinition> byName = new Dictionary<string, CardDefinition>();
     private readonly Dictionary<int, CardDefinition> dumpCards = new Dictionary<int, CardDefinition>();
@@ -20,6 +20,17 @@ public sealed class OracleCardLibrary
         {
             if (card != null) byName[card.name] = card;
         }
+    }
+
+    // 생성한 런타임 정의만 정리한다. 원본 ScriptableObject 에셋은 두 라이브러리에서 읽기 전용으로 공유한다.
+    public void Dispose()
+    {
+        foreach (CardDefinition definition in runtimeCards.Values)
+            if (definition != null) UnityEngine.Object.Destroy(definition);
+        foreach (CardDefinition definition in dumpCards.Values)
+            if (definition != null) UnityEngine.Object.Destroy(definition);
+        runtimeCards.Clear();
+        dumpCards.Clear();
     }
 
     public CardDefinition Find(CardView card)
